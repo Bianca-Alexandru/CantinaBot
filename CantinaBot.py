@@ -27,7 +27,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 # =====================
 TOKEN_ENV_VAR = "DISCORD_BOT_TOKEN"
 CHANNEL_ID_ENV_VAR = "DISCORD_CHANNEL_ID"
-WISE_WORDS_ADMIN_ENV_VAR = "1267409818834964515"  # Set this to the Discord user ID allowed to manage wise sayings
+WISE_WORDS_ADMIN_ENV_VAR = "WISE_WORDS_ADMIN_USER_ID"  # Set this to the Discord user ID allowed to manage wise sayings
 
 TOKEN = os.environ.get(TOKEN_ENV_VAR)
 if not TOKEN:
@@ -151,6 +151,15 @@ WISE_SAYINGS = [
 ]
 
 USER_WISE_SAYINGS: list[str] = []
+USER_WISE_MESSAGE_LOOKUP: dict[int, str] = {}
+
+
+def _format_user_wise_sayings_listing() -> str:
+    if not USER_WISE_SAYINGS:
+        return ""
+    return "\n".join(
+        f"{position}. {saying}" for position, saying in enumerate(USER_WISE_SAYINGS, start=1)
+    )
 
 
 @dataclass(frozen=True)
@@ -695,6 +704,60 @@ async def on_resumed():
         _format_schedule(next_auto_post_at),
     )
 
+
+@bot.event
+async def on_raw_reaction_add(payload: discord.RawReactionActionEvent):
+    if payload.user_id == bot.user.id:
+        return
+
+    if payload.emoji.name not in {"❌", "x", "X"}:
+        return
+
+    if WISE_WORDS_ADMIN_USER_ID is None or payload.user_id != WISE_WORDS_ADMIN_USER_ID:
+        return
+
+    message_id = payload.message_id
+
+    async with wise_words_lock:
+        saying = USER_WISE_MESSAGE_LOOKUP.get(message_id)
+        if not saying:
+            return
+
+        try:
+            USER_WISE_SAYINGS.remove(saying)
+        except ValueError:
+            USER_WISE_MESSAGE_LOOKUP.pop(message_id, None)
+            return
+
+        USER_WISE_MESSAGE_LOOKUP.pop(message_id, None)
+
+    channel = bot.get_channel(payload.channel_id)
+    if channel is None:
+        try:
+            channel = await bot.fetch_channel(payload.channel_id)
+        except Exception as exc:
+            logger.warning("Failed to fetch channel for wise saying deletion: %s", exc)
+            channel = None
+
+    if channel is not None:
+        try:
+            message = await channel.fetch_message(message_id)
+        except (discord.NotFound, discord.Forbidden):
+            message = None
+
+        if message is not None:
+            try:
+                await message.delete()
+            except (discord.NotFound, discord.Forbidden) as exc:
+                logger.warning("Failed to delete wise saying message after ❌ reaction: %s", exc)
+
+        try:
+            await channel.send(
+                f"❌ Wise saying removed by <@{payload.user_id}>:\n> {saying}"
+            )
+        except discord.Forbidden as exc:
+            logger.warning("Failed to send wise saying removal notice: %s", exc)
+
 # ========== Prefix Commands ==========
 @bot.command()
 async def hello(ctx):
@@ -755,10 +818,28 @@ async def add_wise_words(interaction: discord.Interaction, message: str):
                 ephemeral=True,
             )
             return
+        position = len(USER_WISE_SAYINGS) + 1
         USER_WISE_SAYINGS.append(cleaned)
 
-    await interaction.response.send_message(
-        "Your wise saying has been added!",
+    public_message = (
+        f"{interaction.user.mention} added a new wise saying (#{position}):\n"
+        f"> {cleaned}\n"
+        "Admins can remove it by reacting with ❌."
+    )
+
+    await interaction.response.send_message(public_message)
+    interaction_message = await interaction.original_response()
+
+    async with wise_words_lock:
+        USER_WISE_MESSAGE_LOOKUP[interaction_message.id] = cleaned
+
+    try:
+        await interaction_message.add_reaction("❌")
+    except discord.HTTPException as exc:
+        logger.warning("Failed to add ❌ reaction for wise saying message: %s", exc)
+
+    await interaction.followup.send(
+        "Thanks! Your wise saying is live for everyone to see.",
         ephemeral=True,
     )
 
@@ -789,13 +870,14 @@ async def delete_wise_words(interaction: discord.Interaction, index: Optional[in
             return
 
         if index is None:
-            listing = "\n".join(
-                f"{position}. {saying}"
-                for position, saying in enumerate(USER_WISE_SAYINGS, start=1)
+            listing = _format_user_wise_sayings_listing()
+            header = (
+                "Here are the user-added wise sayings. "
+                "Run /delete-wise-words again with one of the indices below to remove it."
             )
+            formatted_listing = f"```md\n{listing}\n```" if listing else "_None yet._"
             await interaction.response.send_message(
-                "Here are the user-added wise sayings (use /delete-wise-words with an index to remove one):\n"
-                f"{listing}",
+                f"{header}\n{formatted_listing}",
                 ephemeral=True,
             )
             return
@@ -808,9 +890,23 @@ async def delete_wise_words(interaction: discord.Interaction, index: Optional[in
             return
 
         removed = USER_WISE_SAYINGS.pop(index - 1)
+        message_ids_to_remove = [
+            message_id
+            for message_id, text in USER_WISE_MESSAGE_LOOKUP.items()
+            if text == removed
+        ]
+        for message_id in message_ids_to_remove:
+            USER_WISE_MESSAGE_LOOKUP.pop(message_id, None)
+
+        updated_listing = _format_user_wise_sayings_listing()
 
     await interaction.response.send_message(
-        f"Removed wise saying: {removed}",
+        f"Removed wise saying: {removed}\n\n"
+        + (
+            f"Updated list:\n```md\n{updated_listing}\n```"
+            if updated_listing
+            else "No user-added wise sayings remain."
+        ),
         ephemeral=True,
     )
 
