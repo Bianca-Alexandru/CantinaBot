@@ -56,6 +56,7 @@ if _wise_words_admin_raw is None:
 else:
     try:
         WISE_WORDS_ADMIN_USER_ID = int(_wise_words_admin_raw)
+        logger.info("Wise words admin user configured: %s", WISE_WORDS_ADMIN_USER_ID)
     except ValueError as exc:
         raise RuntimeError(
             "Invalid WISE_WORDS_ADMIN_USER_ID value. It must be an integer."
@@ -823,8 +824,7 @@ async def add_wise_words(interaction: discord.Interaction, message: str):
 
     public_message = (
         f"{interaction.user.mention} added a new wise saying (#{position}):\n"
-        f"> {cleaned}\n"
-        "Admins can remove it by reacting with ❌."
+        f"> {cleaned}"
     )
 
     await interaction.response.send_message(public_message)
@@ -832,16 +832,6 @@ async def add_wise_words(interaction: discord.Interaction, message: str):
 
     async with wise_words_lock:
         USER_WISE_MESSAGE_LOOKUP[interaction_message.id] = cleaned
-
-    try:
-        await interaction_message.add_reaction("❌")
-    except discord.HTTPException as exc:
-        logger.warning("Failed to add ❌ reaction for wise saying message: %s", exc)
-
-    await interaction.followup.send(
-        "Thanks! Your wise saying is live for everyone to see.",
-        ephemeral=True,
-    )
 
 
 @bot.tree.command(name="delete-wise-words", description="List or remove user-added wise sayings")
