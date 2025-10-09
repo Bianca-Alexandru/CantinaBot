@@ -142,7 +142,7 @@ WISE_SAYINGS = [
     "If you tell the truth, you don't have to remember anything.",
     "We accept the love we think we deserve.",
     "It is better to be hated for what you are than to be loved for what you are not.",
-    "I have not failed. I've just found 10,000 ways that won't work.",
+    "I have not failed. I've just found 10,000 ways that won't work",
     "Be the change that you wish to see in the world.",
     "In three words I can sum up everything I've learned about life: it goes on.",
     "Live as if you were to die tomorrow. Learn as if you were to live forever.",
