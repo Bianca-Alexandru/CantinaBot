@@ -955,11 +955,6 @@ async def delete_wise_words(interaction: discord.Interaction, index: Optional[in
 
         await interaction.response.send_message(
             f"Removed wise saying: {removed}\n\n"
-            + (
-                f"Updated list:\n```md\n{updated_listing}\n```"
-                if updated_listing
-                else "No user-added wise sayings remain."
-            )
         )
 
 @bot.tree.command(name="meniu", description="Post today’s Gaudeamus menu")
