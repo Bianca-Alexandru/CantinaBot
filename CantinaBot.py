@@ -27,7 +27,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 # =====================
 TOKEN_ENV_VAR = "DISCORD_BOT_TOKEN"
 CHANNEL_ID_ENV_VAR = "DISCORD_CHANNEL_ID"
-WISE_WORDS_ADMIN_ENV_VAR = "WISE_WORDS_ADMIN_USER_ID"  # Set this to the Discord user ID allowed to manage wise sayings
+WISE_WORDS_ADMIN_ENV_VAR = "1267409818834964515"  # Set this to the Discord user ID allowed to manage wise sayings
 
 TOKEN = os.environ.get(TOKEN_ENV_VAR)
 if not TOKEN:
@@ -46,16 +46,20 @@ except ValueError as exc:
         "Invalid DISCORD_CHANNEL_ID value. It must be an integer."
     ) from exc
 
-try:
-    WISE_WORDS_ADMIN_USER_ID = int(os.environ[WISE_WORDS_ADMIN_ENV_VAR])
-except KeyError as exc:
-    raise RuntimeError(
-        "Missing wise words admin user. Set the WISE_WORDS_ADMIN_USER_ID environment variable before running the bot."
-    ) from exc
-except ValueError as exc:
-    raise RuntimeError(
-        "Invalid WISE_WORDS_ADMIN_USER_ID value. It must be an integer."
-    ) from exc
+_wise_words_admin_raw = os.environ.get(WISE_WORDS_ADMIN_ENV_VAR)
+if _wise_words_admin_raw is None:
+    WISE_WORDS_ADMIN_USER_ID: Optional[int] = None
+    logger.warning(
+        "Wise words admin not configured. Set %s to enable /delete-wise-words.",
+        WISE_WORDS_ADMIN_ENV_VAR,
+    )
+else:
+    try:
+        WISE_WORDS_ADMIN_USER_ID = int(_wise_words_admin_raw)
+    except ValueError as exc:
+        raise RuntimeError(
+            "Invalid WISE_WORDS_ADMIN_USER_ID value. It must be an integer."
+        ) from exc
 ROMANIA_TZ = ZoneInfo("Europe/Bucharest")
 
 RETRY_DELAY = timedelta(minutes=5)
@@ -762,6 +766,13 @@ async def add_wise_words(interaction: discord.Interaction, message: str):
 @bot.tree.command(name="delete-wise-words", description="List or remove user-added wise sayings")
 @app_commands.describe(index="Index of the wise saying to delete (omit to list them)")
 async def delete_wise_words(interaction: discord.Interaction, index: Optional[int] = None):
+    if WISE_WORDS_ADMIN_USER_ID is None:
+        await interaction.response.send_message(
+            f"No wise words admin configured. Ask the bot owner to set {WISE_WORDS_ADMIN_ENV_VAR}.",
+            ephemeral=True,
+        )
+        return
+
     if interaction.user.id != WISE_WORDS_ADMIN_USER_ID:
         await interaction.response.send_message(
             "You don't have permission to manage wise sayings.",
