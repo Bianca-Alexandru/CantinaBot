@@ -1,6 +1,8 @@
+import json
 import logging
 import os
 import random
+from pathlib import Path
 
 import discord
 from discord import app_commands
@@ -155,12 +157,70 @@ USER_WISE_SAYINGS: list[str] = []
 USER_WISE_MESSAGE_LOOKUP: dict[int, str] = {}
 
 
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+USER_WISE_STORAGE_FILE = DATA_DIR / "user_wise_sayings.json"
+
+
 def _format_user_wise_sayings_listing() -> str:
     if not USER_WISE_SAYINGS:
         return ""
     return "\n".join(
         f"{position}. {saying}" for position, saying in enumerate(USER_WISE_SAYINGS, start=1)
     )
+
+
+def _load_user_wise_storage() -> tuple[list[str], dict[int, str]]:
+    if not USER_WISE_STORAGE_FILE.exists():
+        return [], {}
+
+    try:
+        with USER_WISE_STORAGE_FILE.open("r", encoding="utf-8") as handle:
+            raw_data = json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Failed to load wise sayings storage; starting fresh: %s", exc)
+        return [], {}
+
+    sayings = raw_data.get("sayings")
+    if not isinstance(sayings, list):
+        sayings = []
+
+    message_lookup_raw = raw_data.get("message_lookup", {})
+    lookup: dict[int, str] = {}
+    if isinstance(message_lookup_raw, dict):
+        for key, value in message_lookup_raw.items():
+            if not isinstance(value, str):
+                continue
+            try:
+                lookup[int(key)] = value
+            except (TypeError, ValueError):
+                continue
+
+    sanitized_sayings = [str(item) for item in sayings if isinstance(item, str)]
+    return sanitized_sayings, lookup
+
+
+async def _persist_user_wise_storage_locked():
+    snapshot = {
+        "sayings": list(USER_WISE_SAYINGS),
+        "message_lookup": {str(message_id): text for message_id, text in USER_WISE_MESSAGE_LOOKUP.items()},
+    }
+
+    def _write_snapshot(data: dict[str, object]):
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with USER_WISE_STORAGE_FILE.open("w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+
+    await asyncio.to_thread(_write_snapshot, snapshot)
+
+
+_loaded_sayings, _loaded_lookup = _load_user_wise_storage()
+if _loaded_sayings:
+    USER_WISE_SAYINGS.extend(_loaded_sayings)
+if _loaded_lookup:
+    USER_WISE_MESSAGE_LOOKUP.update(_loaded_lookup)
+if _loaded_sayings:
+    logger.info("Loaded %d user-added wise sayings from storage.", len(USER_WISE_SAYINGS))
 
 
 @dataclass(frozen=True)
@@ -731,6 +791,7 @@ async def on_raw_reaction_add(payload: discord.RawReactionActionEvent):
             return
 
         USER_WISE_MESSAGE_LOOKUP.pop(message_id, None)
+        await _persist_user_wise_storage_locked()
 
     channel = bot.get_channel(payload.channel_id)
     if channel is None:
@@ -832,6 +893,7 @@ async def add_wise_words(interaction: discord.Interaction, message: str):
 
     async with wise_words_lock:
         USER_WISE_MESSAGE_LOOKUP[interaction_message.id] = cleaned
+        await _persist_user_wise_storage_locked()
 
 
 @bot.tree.command(name="delete-wise-words", description="List or remove user-added wise sayings")
@@ -889,16 +951,16 @@ async def delete_wise_words(interaction: discord.Interaction, index: Optional[in
             USER_WISE_MESSAGE_LOOKUP.pop(message_id, None)
 
         updated_listing = _format_user_wise_sayings_listing()
+        await _persist_user_wise_storage_locked()
 
-    await interaction.response.send_message(
-        f"Removed wise saying: {removed}\n\n"
-        + (
-            f"Updated list:\n```md\n{updated_listing}\n```"
-            if updated_listing
-            else "No user-added wise sayings remain."
-        ),
-        ephemeral=True,
-    )
+        await interaction.response.send_message(
+            f"Removed wise saying: {removed}\n\n"
+            + (
+                f"Updated list:\n```md\n{updated_listing}\n```"
+                if updated_listing
+                else "No user-added wise sayings remain."
+            )
+        )
 
 @bot.tree.command(name="meniu", description="Post today’s Gaudeamus menu")
 async def meniu(interaction: discord.Interaction):

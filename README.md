@@ -71,6 +71,8 @@ All scheduling logic runs in the Europe/Bucharest time zone, so the daily post h
 - `/add-wise-words <message>` – lets anyone contribute a new wise saying for future picks.
 - `/delete-wise-words [index]` – restricted to the user specified with `WISE_WORDS_ADMIN_USER_ID`; run without an index to receive an ephemeral list of user-added sayings and their indices, then run again with the index to remove one. If the variable isn’t set the command simply reports that no admin is configured.
 
+User-added sayings persist between deploys and restarts in `data/user_wise_sayings.json`. You can back up or edit that file while the bot is offline; it’s created automatically the first time someone adds a saying.
+
 ### Updating the Deployment
 
 Push new commits to the `main` branch (or the branch configured in Railway). Railway will rebuild and redeploy automatically. You can also trigger redeploys from the dashboard.
