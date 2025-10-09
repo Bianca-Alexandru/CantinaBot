@@ -158,7 +158,7 @@ USER_WISE_MESSAGE_LOOKUP: dict[int, str] = {}
 
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = BASE_DIR / "data"
+DATA_DIR = Path(os.environ.get("WISE_WORDS_DATA_DIR", "/mnt/data"))  # default to volume mount
 USER_WISE_STORAGE_FILE = DATA_DIR / "user_wise_sayings.json"
 
 
