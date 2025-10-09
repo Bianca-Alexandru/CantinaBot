@@ -8,6 +8,7 @@ A Discord bot that fetches daily menus for multiple cantinas, caches PDFs, conve
 | --- | --- |
 | `DISCORD_BOT_TOKEN` | Your Discord bot token. Keep this secret and never commit it to source control. |
 | `DISCORD_CHANNEL_ID` | The ID of the Discord text channel where the bot should post menus by default. |
+| `WISE_WORDS_ADMIN_USER_ID` | Discord user ID allowed to manage user-submitted wise sayings (needed for `/delete-wise-words`). |
 
 You can copy `.env.example` to `.env` and fill in your own values for local development (PowerShell example below).
 
@@ -27,6 +28,7 @@ Alternatively, export the environment variables directly in your shell before ru
 ```powershell
 $env:DISCORD_BOT_TOKEN = "your-token"
 $env:DISCORD_CHANNEL_ID = "123456789012345678"
+$env:WISE_WORDS_ADMIN_USER_ID = "123456789012345678"
 python CantinaBot.py
 ```
 
@@ -62,6 +64,12 @@ git push -u origin main
 ### Time zone
 
 All scheduling logic runs in the Europe/Bucharest time zone, so the daily post happens at 11:30 Romanian time (EET/EEST) no matter where the bot is hosted.
+
+### Wise sayings commands
+
+- `/wise-words` – sends a random wise saying pulled from the built-in collection plus any user-submitted entries.
+- `/add-wise-words <message>` – lets anyone contribute a new wise saying for future picks.
+- `/delete-wise-words [index]` – restricted to the user specified with `WISE_WORDS_ADMIN_USER_ID`; run without an index to receive an ephemeral list of user-added sayings and their indices, then run again with the index to remove one.
 
 ### Updating the Deployment
 

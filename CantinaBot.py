@@ -3,6 +3,7 @@ import os
 import random
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 import requests
 import asyncio
@@ -26,6 +27,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 # =====================
 TOKEN_ENV_VAR = "DISCORD_BOT_TOKEN"
 CHANNEL_ID_ENV_VAR = "DISCORD_CHANNEL_ID"
+WISE_WORDS_ADMIN_ENV_VAR = "WISE_WORDS_ADMIN_USER_ID"  # Set this to the Discord user ID allowed to manage wise sayings
 
 TOKEN = os.environ.get(TOKEN_ENV_VAR)
 if not TOKEN:
@@ -42,6 +44,17 @@ except KeyError as exc:
 except ValueError as exc:
     raise RuntimeError(
         "Invalid DISCORD_CHANNEL_ID value. It must be an integer."
+    ) from exc
+
+try:
+    WISE_WORDS_ADMIN_USER_ID = int(os.environ[WISE_WORDS_ADMIN_ENV_VAR])
+except KeyError as exc:
+    raise RuntimeError(
+        "Missing wise words admin user. Set the WISE_WORDS_ADMIN_USER_ID environment variable before running the bot."
+    ) from exc
+except ValueError as exc:
+    raise RuntimeError(
+        "Invalid WISE_WORDS_ADMIN_USER_ID value. It must be an integer."
     ) from exc
 ROMANIA_TZ = ZoneInfo("Europe/Bucharest")
 
@@ -133,6 +146,8 @@ WISE_SAYINGS = [
     "All that we are is the result of what we have thought."
 ]
 
+USER_WISE_SAYINGS: list[str] = []
+
 
 @dataclass(frozen=True)
 class CantinaConfig:
@@ -213,6 +228,7 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 pdf_cache: dict[str, List[bytes]] = {}
 cache_lock = asyncio.Lock()
 auto_schedule_lock = asyncio.Lock()
+wise_words_lock = asyncio.Lock()
 next_auto_post_at: Optional[datetime] = None
 auto_post_task: Optional[asyncio.Task] = None
 last_channel_id = CHANNEL_ID
@@ -702,8 +718,90 @@ async def praise(interaction: discord.Interaction):
 
 @bot.tree.command(name="wise-words", description="Share a bit of cantina wisdom")
 async def wise_words(interaction: discord.Interaction):
-    message = random.choice(WISE_SAYINGS)
+    async with wise_words_lock:
+        available_wisdom = WISE_SAYINGS + USER_WISE_SAYINGS
+
+    if not available_wisdom:
+        await interaction.response.send_message(
+            "I don't have any wise sayings to share right now. Try adding one with /add-wise-words!",
+            ephemeral=True,
+        )
+        return
+
+    message = random.choice(available_wisdom)
     await send_gif_response(interaction, message, WISE_WORDS_GIF_URL)
+
+
+@bot.tree.command(name="add-wise-words", description="Add a new wise saying to the bot")
+@app_commands.describe(message="The wise saying to add")
+async def add_wise_words(interaction: discord.Interaction, message: str):
+    cleaned = message.strip()
+
+    if not cleaned:
+        await interaction.response.send_message(
+            "Please provide a non-empty wise saying to add.",
+            ephemeral=True,
+        )
+        return
+
+    async with wise_words_lock:
+        if cleaned in USER_WISE_SAYINGS:
+            await interaction.response.send_message(
+                "That wise saying is already in my collection!",
+                ephemeral=True,
+            )
+            return
+        USER_WISE_SAYINGS.append(cleaned)
+
+    await interaction.response.send_message(
+        "Your wise saying has been added!",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(name="delete-wise-words", description="List or remove user-added wise sayings")
+@app_commands.describe(index="Index of the wise saying to delete (omit to list them)")
+async def delete_wise_words(interaction: discord.Interaction, index: Optional[int] = None):
+    if interaction.user.id != WISE_WORDS_ADMIN_USER_ID:
+        await interaction.response.send_message(
+            "You don't have permission to manage wise sayings.",
+            ephemeral=True,
+        )
+        return
+
+    async with wise_words_lock:
+        if not USER_WISE_SAYINGS:
+            await interaction.response.send_message(
+                "There are no user-added wise sayings at the moment.",
+                ephemeral=True,
+            )
+            return
+
+        if index is None:
+            listing = "\n".join(
+                f"{position}. {saying}"
+                for position, saying in enumerate(USER_WISE_SAYINGS, start=1)
+            )
+            await interaction.response.send_message(
+                "Here are the user-added wise sayings (use /delete-wise-words with an index to remove one):\n"
+                f"{listing}",
+                ephemeral=True,
+            )
+            return
+
+        if index < 1 or index > len(USER_WISE_SAYINGS):
+            await interaction.response.send_message(
+                f"Invalid index. Please choose a number between 1 and {len(USER_WISE_SAYINGS)}.",
+                ephemeral=True,
+            )
+            return
+
+        removed = USER_WISE_SAYINGS.pop(index - 1)
+
+    await interaction.response.send_message(
+        f"Removed wise saying: {removed}",
+        ephemeral=True,
+    )
 
 @bot.tree.command(name="meniu", description="Post today’s Gaudeamus menu")
 async def meniu(interaction: discord.Interaction):
