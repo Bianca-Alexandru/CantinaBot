@@ -158,6 +158,78 @@ USER_WISE_MESSAGE_LOOKUP: dict[int, str] = {}
 
 MAX_WISE_SAYINGS_LIST_CHARS = 1500
 
+PHAIDEI_IMAGE_LINKS: list[str] = [
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426278167114678384/pathetic-phainon-being-jealous-of-himself-v0-xpgtyeojmg8f1.png?ex=68eaa48e&is=68e9530e&hm=34a534c920329da53128cc8709835eb51c35871034508d5676b4dd2a0b683bf6&",
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426279277808193658/mydeis-biggest-fan-v0-d4n9qnckkjqe1.png?ex=68eaa596&is=68e95416&hm=f91e927bf5c43130bbcc7cff7712bb7e23f9760109b40f25e2d602a50e53b7f4&",
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426279550693937243/alt-view-v0-mr9wzq180mme1.png?ex=68eaa5d7&is=68e95457&hm=eda45c764bc25f33d6d5d7d6e156cd999f2ac82de6bafb7e0013c4a9c1210631&",
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426279644700872726/qb74eub0fk0f1.png?ex=68eaa5ee&is=68e9546e&hm=fde88b6be26d5420aada0eb5aa92720c476143303828b10006cb3fd257e28fdd&",
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426282565609853089/sleep-disruptions-v0-7nijmbgo85if1.png?ex=68eaa8a6&is=68e95726&hm=9abda5152c4f3faec449aa5822a1086e8b9f66c02d3618ac3ff557281a6f6c60&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426283068359971006/their-first-meeting-v0-iwkmjs9cuq0f1.png?ex=68eaa91e&is=68e9579e&hm=791878cf33b26e421325593f1de4349dcd7acc20d03e155d7bb9e907dbc2cdbc&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426283222395916348/theyre-multiplying-v0-9d2giifg6b8f1.png?ex=68eaa943&is=68e957c3&hm=608ad13ce6a479749e83301ffc7cabd64b5c08ab470af50725ef31f76deff1f7&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426283463677575178/two-people-on-a-trip-got-lost-v0-iz6hzm5jttte1.png?ex=68eaa97c&is=68e957fc&hm=9d83e8a551d153cf196cac087ff92d0db24cad63dfe91876c5dbc88ae05adfc9&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426283548582875206/CA96-v0-rkud309z2fze1.png?ex=68eaa991&is=68e95811&hm=a8e14496296a7121d87fdf25d86700325dcdd8cff27fcb291fe2f85d1b0449a2&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426283649220874410/to-hold-you-once-again-v0-7tr6bf7zuabf1.png?ex=68eaa9a9&is=68e95829&hm=9cc33cff8fd2eb62660f1e5cbb21d2b51f85aa65e98f3a61efc944f53169fd12&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426283896072310935/someone-save-hyacine-v0-rlge850316kf1.png?ex=68eaa9e3&is=68e95863&hm=dc31b3a66953a79adbefe2cd992b26b63eb774344165a81e1f5fb6f7574304ac&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426284125437952070/phainon-v0-qfld4rnl0cke1.png?ex=68eaaa1a&is=68e9589a&hm=eafd7f324b2c8481208c4c626cdcc3ed27bd11c29766022b74f6623807636752&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426284353998291144/just-two-friends-trying-to-sleep-together-v0-rzs06zz9y5re1.png?ex=68eaaa51&is=68e958d1&hm=f74154160daafa5ab09750a7543814a6a8df7287cdfa17ddcbe23f5df6ecb27e&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426284475565736006/5rkt1yle6thf1.png?ex=68eaaa6e&is=68e958ee&hm=2f7a74d02efcfe61aaca033c45b1ca4992fdaef1e3c099fe60ae24440b3d2b0d&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426284620768608518/nqteielk7n8f1.png?ex=68eaaa90&is=68e95910&hm=fc4ba134311486611194306ecf5be29063b3392504efedaafafc7de81461e35c&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426284788796362793/best-ship-on-x-v0-8wcrz4k62boe1.png?ex=68eaaab8&is=68e95938&hm=fc2b98469ddabd7758a4ec2710dc857e32868218d873782050bb7e3d3396c644&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426285176559894698/oh-to-be-that-chimera-v0-32hmr3dq9a1f1.png?ex=68eaab15&is=68e95995&hm=2b2e4fc990f9d6207014c252ec050cbe34ee22ce2f08ecf472d26a77e401c7d0&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426285257421881375/summer-E383ABE3838A-v0-z7l0vxc1yxve1.png?ex=68eaab28&is=68e959a8&hm=bddedbde309943218b7413e28f5dcbfc01286ec5be8f061fe748975299d11259&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426285338342461542/axq9rzhb4rgf1.png?ex=68eaab3b&is=68e959bb&hm=d00ac56cb5fadd759207c73eea5056240f30340720c3886d225f1e8bbfaa629e&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426285446450642945/he-tried-v0-zpto3mgj7noe1.png?ex=68eaab55&is=68e959d5&hm=eb9c1de215de78781d5bcf511e92b7ce60ede1d02ae79d45fc2f464cd30d5b24&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426285592538251275/o5n91q7h6sff1.png?ex=68eaab78&is=68e959f8&hm=bbcb023d3cea7b69d49919679d7d249767475b7589fad7e6abe4cf8c5f963f73&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426285697991573514/phainon-is-one-of-us-only-woman-will-understand-v0-cc4h244pupaf1.png?ex=68eaab91&is=68e95a11&hm=822b59eb4df11c378c46659a2734ee414df92f8161d468cc43410977cbc77a52&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426285808364683406/jg32s3gqwswe1.png?ex=68eaabab&is=68e95a2b&hm=0514a575ce6dba3b28f0321cbde4acecf5fb7eaff8734423f82d21897fa19585&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426285908914864190/hey-thats-my-meat-v0-crh5a3zv1shf1.png?ex=68eaabc3&is=68e95a43&hm=a49eb453e1cdf6de9381fb35388bf58b1cc7feede3a83cb8b5e14d68a26b7ab5&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426286091840786473/i-heard-peak-romance-looks-like-this-v0-k1z0ek615anf1.png?ex=68eaabef&is=68e95a6f&hm=d3006ca898b2dfa6ead60bab5e06721c81903bd5144b60872299823b20720306&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426286179531362504/on-a-date-v0-lkbby1rd0xee1.png?ex=68eaac04&is=68e95a84&hm=062178aab90bc5016c575319e3860e8d8e67deb137483875d422430ade1632c3&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426286303355342980/phaidei-v0-xuyedxioense1.png?ex=68eaac21&is=68e95aa1&hm=b74ec4c235c354ed91fb5454d670b45a439c79961b44e7443273b7abf34c3635&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426286820387192832/greek-men-learn-how-to-selfie-on-twt-v0-i10dgj2njoee1.png?ex=68eaac9d&is=68e95b1d&hm=8a4e93cd4c548357454b99b529a51bd38fb23f75fd26d1557ca9f264040ce746&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426286932060536965/a-waltz-very-romantic-v0-lo02iidysv0f1.png?ex=68eaacb7&is=68e95b37&hm=10727e8a77badf3f91f9db67aa5f2f69526d52909fa9e9466532d5b75cea9ef3&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426286984501919834/phainon-v0-7y4bo55xzljf1.png?ex=68eaacc4&is=68e95b44&hm=7979dcea00f6c0fededc6cf7e18d4612548eab4806aa13709c00a5fe9cddf531&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426287124759580682/lqj6pfjjtsgf1.png?ex=68eaace5&is=68e95b65&hm=95e985245d7f40d23d3d5437ddfffd1319f0a125a676e93dcd8f622dfd118cce&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426287155331731621/5a8mi52ktsgf1.png?ex=68eaacec&is=68e95b6c&hm=1cc1ba920a440b84e79f77c313cbe3dd95a383c384756e145ef3cebe7ba7f3fc&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426287269567922276/here-they-go-again-v0-ar5no8lwmbve1.png?ex=68eaad08&is=68e95b88&hm=c3448e7dbabcf679d0306a67c598fdf78d5254a07ffc15e123ecfa07e7640a32&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426287475520831488/whatever-you-say-phainon-artist-on-twt-v0-mxu8fx9moeue1.png?ex=68eaad39&is=68e95bb9&hm=b93c53df0d452721708191f8621e8118509e398ac3f99e7aac0218f720b57afd&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426287567606648862/comfort-v0-acgorxbqvpkf1.png?ex=68eaad4f&is=68e95bcf&hm=4c1793cea466fe401b850f21f04d1151c866b2bcfacaa9673d29f4eef1514ca0&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426287678504173598/some-phaicest-v0-6lt7n9dtql9f1.png?ex=68eaad69&is=68e95be9&hm=1e63f5ba86cd1c55282dc7674cac4a0210b74f31de0ea201c24acd175462b4e2&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426287773526266027/rp9h0rnq3b6f1.png?ex=68eaad80&is=68e95c00&hm=c21fd57bece907e15b5fac25fd00434f12a376588f6d46e5acf016acbd131346&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426287883249258608/phaidei-v0-h86edqrxwzne1.png?ex=68eaad9a&is=68e95c1a&hm=fa26fdfb64e54a06abde1dfb9fa6e89c2b6eb5ceb1d8781c25b71c4786c14d79&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426288195661987850/phaidei-v0-o09m736vy8te1.png?ex=68eaade4&is=68e95c64&hm=6993e4e06b0ab9813b4b499fcd78fb51f95f830d337ffac8800fd929162965bc&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426288285944250547/phainon-living-his-dream-life-v0-l0iem7d9flye1.png?ex=68eaadfa&is=68e95c7a&hm=c11eeea806d4373e46331fc25b5e2eecbd370e29ecde1ca1702d64102b5e10c3&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426288326750503185/phainon-living-his-dream-life-v0-bwx6dvr9flye1.png?ex=68eaae04&is=68e95c84&hm=89d4476231c8d9cf2fd5937814b78b784d267d8de07f5acf0271ea2bd6f9ae79&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426288462528778373/question-v0-zlhmg8wiooee1.png?ex=68eaae24&is=68e95ca4&hm=dc11a28c1cdd47068d099ba05b97a88f12f0f1df3a3cd650e18fa6e68a83503b&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426288527481769996/cafC3A9-au-v0-vvf48zg65zkf1.png?ex=68eaae34&is=68e95cb4&hm=d40d07cc88f6cc0e721e11b252a01e544e69f985b6d44a52a8d15dd8b28f09f3&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426288786869846127/valid-reaction-v0-hross27fw13f1.png?ex=68eaae71&is=68e95cf1&hm=d87626a56ea8493a601860af22335b4212eba2a2a6e377b195fc2581e166dde1&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426289005871235274/phaidei-v0-imvcuwluxrfe1.png?ex=68eaaea6&is=68e95d26&hm=40ab4829110f2fa694585fae78c1a9700db7ad0e6a990b648e20b502c709938c&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426289137152950326/the-grab-i-by-E698AFE5B7A7E4B990E590B1E59694-v0-vg298tugjgqe1.png?ex=68eaaec5&is=68e95d45&hm=2f13dc2abb3f82b81d84a25ad3564431ef509177c4ccef303561c75205888262&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426289174335717486/canon-phaidei-v0-1v1xv7lrk2se1.png?ex=68eaaece&is=68e95d4e&hm=44396c70c5467a5da48a79e352991f71441316eb147f8d69fd8c88393adcb170&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426289202936676523/happy-white-day-v0-yq2pjhkwfhoe1.png?ex=68eaaed5&is=68e95d55&hm=a1bfcdac73303de5c0f19199ddf6c0e0d8655e5c144b85b5043c0de17989fb0a&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426289283915976775/soulmates-v0-31ctwv6kqehf1.png?ex=68eaaee8&is=68e95d68&hm=e15e66d98d61b57c3122d2450651821437b8ccb35252dafab6272f3941c0cf57&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426289202936676523/happy-white-day-v0-yq2pjhkwfhoe1.png?ex=68eaaed5&is=68e95d55&hm=a1bfcdac73303de5c0f19199ddf6c0e0d8655e5c144b85b5043c0de17989fb0a&"
+    "https://cdn.discordapp.com/attachments/1333530116940365964/1426289315142565978/its-a-date-v0-2xa2lhx0p36f1.png?ex=68eaaeef&is=68e95d6f&hm=adb0ab0821aafced9a8661fe22526b9170b92e0dbf3c44697c8399417cd8cce3&"
+    
+    
+    
+    
+    # Add more image URLs here as needed.
+]
+
+PHAIDEI_EMOJIS: list[str] = [
+    "(˶˃ᆺ˂˶)",
+    "(ฅ˶•ω•˶ฅ)",
+    "(=｀ω´=)",
+    "(=^･ω･^=)",
+    "(=˶ↀωↀ˶=)",
+    "(ᵕ´∇`ᵕ)",
+]
+
+PHAIDEI_MESSAGES: list[str] = [
+    "",
+]
+
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("WISE_WORDS_DATA_DIR", "/mnt/data"))  # default to volume mount
@@ -1043,6 +1115,30 @@ async def delete_wise_words(interaction: discord.Interaction, index: Optional[in
         await interaction.response.send_message(
             f"Removed wise saying: {removed}\n\n"
         )
+
+
+@bot.tree.command(name="phaidei-say-gex", description="yay for yaoi!")
+async def phaidei_say_gex(interaction: discord.Interaction):
+    if not PHAIDEI_IMAGE_LINKS:
+        await interaction.response.send_message(
+            "No images are configured yet. Ask the bot owner to add some!",
+            ephemeral=True,
+        )
+        return
+
+    if not PHAIDEI_MESSAGES:
+        await interaction.response.send_message(
+            "No phrases are configured yet. Ask the bot owner to add some!",
+            ephemeral=True,
+        )
+        return
+
+    image_url = random.choice(PHAIDEI_IMAGE_LINKS)
+    emoji = random.choice(PHAIDEI_EMOJIS) if PHAIDEI_EMOJIS else "(˶˃ᆺ˂˶)"
+    formatted_image = f"[{emoji}]({image_url})"
+    line = random.choice(PHAIDEI_MESSAGES)
+
+    await interaction.response.send_message(f"{line}\n{formatted_image}")
 
 @bot.tree.command(name="meniu", description="Post today’s Gaudeamus menu")
 async def meniu(interaction: discord.Interaction):
