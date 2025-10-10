@@ -156,18 +156,38 @@ WISE_SAYINGS = [
 USER_WISE_SAYINGS: list[str] = []
 USER_WISE_MESSAGE_LOOKUP: dict[int, str] = {}
 
+MAX_WISE_SAYINGS_LIST_CHARS = 1800
+
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("WISE_WORDS_DATA_DIR", "/mnt/data"))  # default to volume mount
 USER_WISE_STORAGE_FILE = DATA_DIR / "user_wise_sayings.json"
 
 
-def _format_user_wise_sayings_listing() -> str:
+def _chunk_user_wise_sayings(max_chars: int = MAX_WISE_SAYINGS_LIST_CHARS) -> list[str]:
     if not USER_WISE_SAYINGS:
-        return ""
-    return "\n".join(
-        f"{position}. {saying}" for position, saying in enumerate(USER_WISE_SAYINGS, start=1)
-    )
+        return []
+
+    chunks: list[str] = []
+    current_lines: list[str] = []
+    current_length = 0
+
+    for position, saying in enumerate(USER_WISE_SAYINGS, start=1):
+        line = f"{position}. {saying}"
+        # +1 for newline that will be added when joining
+        projected_length = current_length + len(line) + (1 if current_lines else 0)
+        if projected_length > max_chars and current_lines:
+            chunks.append("\n".join(current_lines))
+            current_lines = [line]
+            current_length = len(line)
+        else:
+            current_lines.append(line)
+            current_length = projected_length
+
+    if current_lines:
+        chunks.append("\n".join(current_lines))
+
+    return chunks
 
 
 def _load_user_wise_storage() -> tuple[list[str], dict[int, str]]:
@@ -612,7 +632,7 @@ async def send_gif_response(
     *,
     defer_if_needed: bool = False,
 ):
-    content = f"{message}\n{gif_url}"
+    content = f"{message}\n[- Cantina-chan <3]({gif_url})"
     try:
         if defer_if_needed and not interaction.response.is_done():
             await interaction.response.defer()
@@ -922,16 +942,30 @@ async def delete_wise_words(interaction: discord.Interaction, index: Optional[in
             return
 
         if index is None:
-            listing = _format_user_wise_sayings_listing()
+            chunks = _chunk_user_wise_sayings()
             header = (
-                "Here are the user-added wise sayings. "
+                f"There are currently {len(USER_WISE_SAYINGS)} user-added wise sayings. "
                 "Run /delete-wise-words again with one of the indices below to remove it."
             )
-            formatted_listing = f"```md\n{listing}\n```" if listing else "_None yet._"
+
+            if not chunks:
+                await interaction.response.send_message(
+                    f"{header}\n_None yet._",
+                    ephemeral=True,
+                )
+                return
+
+            first_chunk = chunks[0]
             await interaction.response.send_message(
-                f"{header}\n{formatted_listing}",
+                f"{header}\n```md\n{first_chunk}\n```",
                 ephemeral=True,
             )
+
+            for chunk in chunks[1:]:
+                await interaction.followup.send(
+                    f"```md\n{chunk}\n```",
+                    ephemeral=True,
+                )
             return
 
         if index < 1 or index > len(USER_WISE_SAYINGS):
@@ -950,7 +984,6 @@ async def delete_wise_words(interaction: discord.Interaction, index: Optional[in
         for message_id in message_ids_to_remove:
             USER_WISE_MESSAGE_LOOKUP.pop(message_id, None)
 
-        updated_listing = _format_user_wise_sayings_listing()
         await _persist_user_wise_storage_locked()
 
         await interaction.response.send_message(
