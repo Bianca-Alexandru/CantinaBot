@@ -156,7 +156,7 @@ WISE_SAYINGS = [
 USER_WISE_SAYINGS: list[str] = []
 USER_WISE_MESSAGE_LOOKUP: dict[int, str] = {}
 
-MAX_WISE_SAYINGS_LIST_CHARS = 1800
+MAX_WISE_SAYINGS_LIST_CHARS = 1500
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -188,6 +188,68 @@ def _chunk_user_wise_sayings(max_chars: int = MAX_WISE_SAYINGS_LIST_CHARS) -> li
         chunks.append("\n".join(current_lines))
 
     return chunks
+
+
+class WiseWordsPaginator(discord.ui.View):
+    def __init__(self, owner_id: int, chunks: list[str], header: str):
+        super().__init__(timeout=180)
+        self.owner_id = owner_id
+        self.chunks = chunks or ["_None yet._"]
+        self.header = header
+        self.current_index = 0
+        self.message: Optional[discord.Message] = None
+        self._update_button_states()
+
+    def _page_text(self) -> str:
+        total = len(self.chunks)
+        body = self.chunks[self.current_index]
+        page_indicator = f"Page {self.current_index + 1}/{total}" if total > 1 else ""
+        parts = [self.header]
+        if page_indicator:
+            parts.append(page_indicator)
+        parts.append(f"```md\n{body}\n```")
+        return "\n".join(parts)
+
+    def _update_button_states(self):
+        total = len(self.chunks)
+        prev_disabled = self.current_index == 0
+        next_disabled = self.current_index >= total - 1
+        self.prev_button.disabled = prev_disabled
+        self.next_button.disabled = next_disabled
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "This paginator belongs to someone else.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    async def _refresh(self, interaction: discord.Interaction):
+        self._update_button_states()
+        await interaction.response.edit_message(content=self._page_text(), view=self)
+
+    @discord.ui.button(emoji="⬅️", style=discord.ButtonStyle.secondary)
+    async def prev_button(self, interaction: discord.Interaction, _: discord.ui.Button):
+        if self.current_index > 0:
+            self.current_index -= 1
+        await self._refresh(interaction)
+
+    @discord.ui.button(emoji="➡️", style=discord.ButtonStyle.secondary)
+    async def next_button(self, interaction: discord.Interaction, _: discord.ui.Button):
+        if self.current_index < len(self.chunks) - 1:
+            self.current_index += 1
+        await self._refresh(interaction)
+
+    async def on_timeout(self):
+        self.prev_button.disabled = True
+        self.next_button.disabled = True
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except (discord.Forbidden, discord.HTTPException):
+                pass
 
 
 def _load_user_wise_storage() -> tuple[list[str], dict[int, str]]:
@@ -945,27 +1007,19 @@ async def delete_wise_words(interaction: discord.Interaction, index: Optional[in
             chunks = _chunk_user_wise_sayings()
             header = (
                 f"There are currently {len(USER_WISE_SAYINGS)} user-added wise sayings. "
-                "Run /delete-wise-words again with one of the indices below to remove it."
+                "Use the arrow buttons to browse and rerun /delete-wise-words with an index to remove one."
             )
 
-            if not chunks:
-                await interaction.response.send_message(
-                    f"{header}\n_None yet._",
-                    ephemeral=True,
-                )
-                return
-
-            first_chunk = chunks[0]
+            paginator = WiseWordsPaginator(interaction.user.id, chunks, header)
             await interaction.response.send_message(
-                f"{header}\n```md\n{first_chunk}\n```",
+                paginator._page_text(),
+                view=paginator,
                 ephemeral=True,
             )
-
-            for chunk in chunks[1:]:
-                await interaction.followup.send(
-                    f"```md\n{chunk}\n```",
-                    ephemeral=True,
-                )
+            try:
+                paginator.message = await interaction.original_response()
+            except discord.HTTPException:
+                paginator.message = None
             return
 
         if index < 1 or index > len(USER_WISE_SAYINGS):
