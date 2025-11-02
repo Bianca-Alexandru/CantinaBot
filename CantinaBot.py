@@ -3,7 +3,6 @@ import logging
 import os
 import random
 from pathlib import Path
-import base64
 
 import discord
 from discord import app_commands
@@ -31,9 +30,6 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 TOKEN_ENV_VAR = "DISCORD_BOT_TOKEN"
 CHANNEL_ID_ENV_VAR = "DISCORD_CHANNEL_ID"
 WISE_WORDS_ADMIN_ENV_VAR = "WISE_WORDS_ADMIN_USER_ID"  # Set this to the Discord user ID allowed to manage wise sayings
-GITHUB_TOKEN_ENV_VAR = "GITHUB_TOKEN"
-GITHUB_REPO_ENV_VAR = "GITHUB_REPO"  # format: "owner/repo"
-GITHUB_FILE_PATH_ENV_VAR = "GITHUB_FILE_PATH"
 
 TOKEN = os.environ.get(TOKEN_ENV_VAR)
 if not TOKEN:
@@ -67,17 +63,6 @@ else:
         raise RuntimeError(
             "Invalid WISE_WORDS_ADMIN_USER_ID value. It must be an integer."
         ) from exc
-
-# GitHub configuration for wise sayings storage
-GITHUB_TOKEN = os.environ.get(GITHUB_TOKEN_ENV_VAR)
-GITHUB_REPO = os.environ.get(GITHUB_REPO_ENV_VAR)
-GITHUB_FILE_PATH = os.environ.get(GITHUB_FILE_PATH_ENV_VAR, "user_wise_sayings.txt")
-
-if GITHUB_TOKEN and GITHUB_REPO:
-    logger.info("GitHub storage configured for wise sayings: %s/%s", GITHUB_REPO, GITHUB_FILE_PATH)
-else:
-    logger.warning("GitHub storage not configured. Wise sayings will only persist in memory.")
-
 ROMANIA_TZ = ZoneInfo("Europe/Bucharest")
 
 RETRY_DELAY = timedelta(minutes=5)
@@ -319,94 +304,6 @@ DATA_DIR = Path(os.environ.get("WISE_WORDS_DATA_DIR", "/mnt/data"))  # default t
 USER_WISE_STORAGE_FILE = DATA_DIR / "user_wise_sayings.json"
 
 
-# =====================
-# GitHub Integration for Wise Sayings
-# =====================
-def _gh_headers():
-    """Return headers for GitHub API requests."""
-    return {
-        "Authorization": f"token {GITHUB_TOKEN}",
-        "Accept": "application/vnd.github.v3+json"
-    }
-
-
-async def load_github_sayings() -> list[str]:
-    """Load wise sayings from GitHub repository."""
-    if not (GITHUB_TOKEN and GITHUB_REPO):
-        logger.info("GitHub not configured; skipping remote wise sayings load.")
-        return []
-    
-    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
-    
-    try:
-        response = await asyncio.to_thread(requests.get, url, headers=_gh_headers(), timeout=10)
-        
-        if response.status_code == 404:
-            logger.info("GitHub wise sayings file doesn't exist yet. Will be created on first save.")
-            return []
-        
-        response.raise_for_status()
-        
-        data = response.json()
-        content_b64 = data.get("content", "")
-        if not content_b64:
-            return []
-        
-        text = base64.b64decode(content_b64).decode("utf-8")
-        lines = [line.strip() for line in text.splitlines() if line.strip()]
-        logger.info("Loaded %d wise sayings from GitHub.", len(lines))
-        return lines
-    
-    except Exception as exc:
-        logger.error("Failed to load wise sayings from GitHub: %s", exc)
-        return []
-
-
-async def push_github_sayings(lines: list[str], commit_message: str = "Update wise sayings") -> bool:
-    """Push wise sayings to GitHub repository."""
-    if not (GITHUB_TOKEN and GITHUB_REPO):
-        logger.warning("GitHub not configured; cannot push wise sayings.")
-        return False
-    
-    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
-    
-    try:
-        # Get current file SHA if it exists
-        get_response = await asyncio.to_thread(requests.get, url, headers=_gh_headers(), timeout=10)
-        sha = None
-        if get_response.status_code == 200:
-            sha = get_response.json().get("sha")
-        
-        # Prepare content
-        content_text = "\n".join(lines)
-        content_b64 = base64.b64encode(content_text.encode("utf-8")).decode("utf-8")
-        
-        # Build payload
-        payload = {
-            "message": commit_message,
-            "content": content_b64
-        }
-        if sha:
-            payload["sha"] = sha
-        
-        # Push to GitHub
-        put_response = await asyncio.to_thread(
-            requests.put, 
-            url, 
-            headers=_gh_headers(), 
-            json=payload, 
-            timeout=10
-        )
-        put_response.raise_for_status()
-        
-        logger.info("Successfully pushed %d wise sayings to GitHub.", len(lines))
-        return True
-    
-    except Exception as exc:
-        logger.error("Failed to push wise sayings to GitHub: %s", exc)
-        return False
-
-
 def _chunk_user_wise_sayings(max_chars: int = MAX_WISE_SAYINGS_LIST_CHARS) -> list[str]:
     if not USER_WISE_SAYINGS:
         return []
@@ -496,7 +393,6 @@ class WiseWordsPaginator(discord.ui.View):
 
 
 def _load_user_wise_storage() -> tuple[list[str], dict[int, str]]:
-    """Load user wise sayings from local storage (fallback only)."""
     if not USER_WISE_STORAGE_FILE.exists():
         return [], {}
 
@@ -527,41 +423,26 @@ def _load_user_wise_storage() -> tuple[list[str], dict[int, str]]:
 
 
 async def _persist_user_wise_storage_locked():
-    """Persist user wise sayings to GitHub (primary) and local storage (backup)."""
-    # Push to GitHub
-    if GITHUB_TOKEN and GITHUB_REPO:
-        success = await push_github_sayings(
-            USER_WISE_SAYINGS,
-            f"Update wise sayings ({len(USER_WISE_SAYINGS)} total)"
-        )
-        if not success:
-            logger.warning("GitHub push failed; wise sayings only saved locally.")
-    
-    # Also save locally as backup
     snapshot = {
         "sayings": list(USER_WISE_SAYINGS),
         "message_lookup": {str(message_id): text for message_id, text in USER_WISE_MESSAGE_LOOKUP.items()},
     }
 
     def _write_snapshot(data: dict[str, object]):
-        try:
-            DATA_DIR.mkdir(parents=True, exist_ok=True)
-            with USER_WISE_STORAGE_FILE.open("w", encoding="utf-8") as handle:
-                json.dump(data, handle, ensure_ascii=False, indent=2)
-        except Exception as exc:
-            logger.warning("Failed to write local wise sayings backup: %s", exc)
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with USER_WISE_STORAGE_FILE.open("w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
 
     await asyncio.to_thread(_write_snapshot, snapshot)
 
 
-# Load wise sayings at module level (will be completed in bot startup)
 _loaded_sayings, _loaded_lookup = _load_user_wise_storage()
 if _loaded_sayings:
     USER_WISE_SAYINGS.extend(_loaded_sayings)
 if _loaded_lookup:
     USER_WISE_MESSAGE_LOOKUP.update(_loaded_lookup)
 if _loaded_sayings:
-    logger.info("Loaded %d user-added wise sayings from local storage.", len(USER_WISE_SAYINGS))
+    logger.info("Loaded %d user-added wise sayings from storage.", len(USER_WISE_SAYINGS))
 
 
 @dataclass(frozen=True)
@@ -1078,18 +959,6 @@ async def handle_menu_interaction(interaction: discord.Interaction, cantina_key:
 async def on_ready():
     global auto_post_task, _scheduler_started
     print(f"✅ Logged in as {bot.user}")
-
-    # Load wise sayings from GitHub on startup
-    if GITHUB_TOKEN and GITHUB_REPO:
-        logger.info("Loading wise sayings from GitHub...")
-        github_sayings = await load_github_sayings()
-        if github_sayings:
-            async with wise_words_lock:
-                # Merge GitHub sayings with local ones, avoiding duplicates
-                for saying in github_sayings:
-                    if saying not in USER_WISE_SAYINGS:
-                        USER_WISE_SAYINGS.append(saying)
-            logger.info("Total wise sayings after GitHub sync: %d", len(USER_WISE_SAYINGS))
 
     async with auto_schedule_lock:
         needs_initial_schedule = next_auto_post_at is None
