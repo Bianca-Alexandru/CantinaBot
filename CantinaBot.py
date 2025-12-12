@@ -3,6 +3,8 @@ import logging
 import os
 import random
 from pathlib import Path
+import base64
+from aiohttp import web
 
 import discord
 from discord import app_commands
@@ -30,6 +32,9 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 TOKEN_ENV_VAR = "DISCORD_BOT_TOKEN"
 CHANNEL_ID_ENV_VAR = "DISCORD_CHANNEL_ID"
 WISE_WORDS_ADMIN_ENV_VAR = "WISE_WORDS_ADMIN_USER_ID"  # Set this to the Discord user ID allowed to manage wise sayings
+GITHUB_TOKEN_ENV_VAR = "GITHUB_TOKEN"
+GITHUB_REPO_ENV_VAR = "GITHUB_REPO"  # format: "owner/repo"
+GITHUB_FILE_PATH_ENV_VAR = "GITHUB_FILE_PATH"
 
 TOKEN = os.environ.get(TOKEN_ENV_VAR)
 if not TOKEN:
@@ -63,9 +68,19 @@ else:
         raise RuntimeError(
             "Invalid WISE_WORDS_ADMIN_USER_ID value. It must be an integer."
         ) from exc
+
+# GitHub configuration for wise sayings storage
+GITHUB_TOKEN = os.environ.get(GITHUB_TOKEN_ENV_VAR)
+GITHUB_REPO = os.environ.get(GITHUB_REPO_ENV_VAR)
+GITHUB_FILE_PATH = os.environ.get(GITHUB_FILE_PATH_ENV_VAR, "user_wise_sayings.txt")
+
+if GITHUB_TOKEN and GITHUB_REPO:
+    logger.info("GitHub storage configured for wise sayings: %s/%s", GITHUB_REPO, GITHUB_FILE_PATH)
+else:
+    logger.warning("GitHub storage not configured. Wise sayings will only persist in memory.")
+
 ROMANIA_TZ = ZoneInfo("Europe/Bucharest")
 
-RETRY_DELAY = timedelta(minutes=5)
 OPEN_TIME = time(hour=11, minute=30)
 DEFAULT_CLOSE_TIME = time(hour=14, minute=45)
 TITU_CLOSE_TIME = time(hour=18, minute=45)
@@ -304,6 +319,94 @@ DATA_DIR = Path(os.environ.get("WISE_WORDS_DATA_DIR", "/mnt/data"))  # default t
 USER_WISE_STORAGE_FILE = DATA_DIR / "user_wise_sayings.json"
 
 
+# =====================
+# GitHub Integration for Wise Sayings
+# =====================
+def _gh_headers():
+    """Return headers for GitHub API requests."""
+    return {
+        "Authorization": f"token {GITHUB_TOKEN}",
+        "Accept": "application/vnd.github.v3+json"
+    }
+
+
+async def load_github_sayings() -> list[str]:
+    """Load wise sayings from GitHub repository."""
+    if not (GITHUB_TOKEN and GITHUB_REPO):
+        logger.info("GitHub not configured; skipping remote wise sayings load.")
+        return []
+    
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
+    
+    try:
+        response = await asyncio.to_thread(requests.get, url, headers=_gh_headers(), timeout=10)
+        
+        if response.status_code == 404:
+            logger.info("GitHub wise sayings file doesn't exist yet. Will be created on first save.")
+            return []
+        
+        response.raise_for_status()
+        
+        data = response.json()
+        content_b64 = data.get("content", "")
+        if not content_b64:
+            return []
+        
+        text = base64.b64decode(content_b64).decode("utf-8")
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        logger.info("Loaded %d wise sayings from GitHub.", len(lines))
+        return lines
+    
+    except Exception as exc:
+        logger.error("Failed to load wise sayings from GitHub: %s", exc)
+        return []
+
+
+async def push_github_sayings(lines: list[str], commit_message: str = "Update wise sayings") -> bool:
+    """Push wise sayings to GitHub repository."""
+    if not (GITHUB_TOKEN and GITHUB_REPO):
+        logger.warning("GitHub not configured; cannot push wise sayings.")
+        return False
+    
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{GITHUB_FILE_PATH}"
+    
+    try:
+        # Get current file SHA if it exists
+        get_response = await asyncio.to_thread(requests.get, url, headers=_gh_headers(), timeout=10)
+        sha = None
+        if get_response.status_code == 200:
+            sha = get_response.json().get("sha")
+        
+        # Prepare content
+        content_text = "\n".join(lines)
+        content_b64 = base64.b64encode(content_text.encode("utf-8")).decode("utf-8")
+        
+        # Build payload
+        payload = {
+            "message": commit_message,
+            "content": content_b64
+        }
+        if sha:
+            payload["sha"] = sha
+        
+        # Push to GitHub
+        put_response = await asyncio.to_thread(
+            requests.put, 
+            url, 
+            headers=_gh_headers(), 
+            json=payload, 
+            timeout=10
+        )
+        put_response.raise_for_status()
+        
+        logger.info("Successfully pushed %d wise sayings to GitHub.", len(lines))
+        return True
+    
+    except Exception as exc:
+        logger.error("Failed to push wise sayings to GitHub: %s", exc)
+        return False
+
+
 def _chunk_user_wise_sayings(max_chars: int = MAX_WISE_SAYINGS_LIST_CHARS) -> list[str]:
     if not USER_WISE_SAYINGS:
         return []
@@ -393,6 +496,7 @@ class WiseWordsPaginator(discord.ui.View):
 
 
 def _load_user_wise_storage() -> tuple[list[str], dict[int, str]]:
+    """Load user wise sayings from local storage (fallback only)."""
     if not USER_WISE_STORAGE_FILE.exists():
         return [], {}
 
@@ -423,26 +527,41 @@ def _load_user_wise_storage() -> tuple[list[str], dict[int, str]]:
 
 
 async def _persist_user_wise_storage_locked():
+    """Persist user wise sayings to GitHub (primary) and local storage (backup)."""
+    # Push to GitHub
+    if GITHUB_TOKEN and GITHUB_REPO:
+        success = await push_github_sayings(
+            USER_WISE_SAYINGS,
+            f"Update wise sayings ({len(USER_WISE_SAYINGS)} total)"
+        )
+        if not success:
+            logger.warning("GitHub push failed; wise sayings only saved locally.")
+    
+    # Also save locally as backup
     snapshot = {
         "sayings": list(USER_WISE_SAYINGS),
         "message_lookup": {str(message_id): text for message_id, text in USER_WISE_MESSAGE_LOOKUP.items()},
     }
 
     def _write_snapshot(data: dict[str, object]):
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        with USER_WISE_STORAGE_FILE.open("w", encoding="utf-8") as handle:
-            json.dump(data, handle, ensure_ascii=False, indent=2)
+        try:
+            DATA_DIR.mkdir(parents=True, exist_ok=True)
+            with USER_WISE_STORAGE_FILE.open("w", encoding="utf-8") as handle:
+                json.dump(data, handle, ensure_ascii=False, indent=2)
+        except Exception as exc:
+            logger.warning("Failed to write local wise sayings backup: %s", exc)
 
     await asyncio.to_thread(_write_snapshot, snapshot)
 
 
+# Load wise sayings at module level (will be completed in bot startup)
 _loaded_sayings, _loaded_lookup = _load_user_wise_storage()
 if _loaded_sayings:
     USER_WISE_SAYINGS.extend(_loaded_sayings)
 if _loaded_lookup:
     USER_WISE_MESSAGE_LOOKUP.update(_loaded_lookup)
 if _loaded_sayings:
-    logger.info("Loaded %d user-added wise sayings from storage.", len(USER_WISE_SAYINGS))
+    logger.info("Loaded %d user-added wise sayings from local storage.", len(USER_WISE_SAYINGS))
 
 
 @dataclass(frozen=True)
@@ -523,12 +642,8 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 
 pdf_cache: dict[str, List[bytes]] = {}
 cache_lock = asyncio.Lock()
-auto_schedule_lock = asyncio.Lock()
 wise_words_lock = asyncio.Lock()
-next_auto_post_at: Optional[datetime] = None
-auto_post_task: Optional[asyncio.Task] = None
 last_channel_id = CHANNEL_ID
-_scheduler_started = False
 
 
 def make_cache_key(cantina_key: str, target_date: date) -> str:
@@ -580,7 +695,12 @@ async def fetch_and_cache_pdf(
         for variant_index, pdf_url in enumerate(pdf_urls, start=1):
             try:
                 print(f"📥 Attempt {attempt}.{variant_index} to fetch PDF from {pdf_url}...")
-                response = await asyncio.to_thread(requests.get, pdf_url, timeout=60, verify=False)
+                
+                headers = {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                }
+                response = await asyncio.to_thread(requests.get, pdf_url, headers=headers, timeout=60, verify=False)
+                
                 response.raise_for_status()
 
                 pdf_document = fitz.open(stream=response.content, filetype="pdf")
@@ -685,57 +805,6 @@ def _to_romania(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=ROMANIA_TZ)
     return dt.astimezone(ROMANIA_TZ)
-
-
-def _format_schedule(dt: Optional[datetime]) -> str:
-    if dt is None:
-        return "unscheduled"
-    romania_dt = _to_romania(dt)
-    return romania_dt.strftime("%Y-%m-%d %H:%M %Z")
-
-
-def _move_to_auto_time(reference: datetime) -> datetime:
-    romania_ref = _to_romania(reference)
-    return romania_ref.replace(
-        hour=OPEN_TIME.hour,
-        minute=OPEN_TIME.minute,
-        second=0,
-        microsecond=0,
-    )
-
-def _align_to_weekday(target: datetime) -> datetime:
-    target = _to_romania(target)
-    while target.weekday() >= 5:  # 5=Saturday, 6=Sunday
-        target += timedelta(days=1)
-    return target
-
-def get_initial_auto_post_time(reference: datetime | None = None) -> datetime:
-    reference = _to_romania(reference) if reference is not None else datetime.now(ROMANIA_TZ)
-    target = _move_to_auto_time(reference)
-    if target <= reference:
-        target = _move_to_auto_time(reference + timedelta(days=1))
-    return _align_to_weekday(target)
-
-def get_next_day_auto_post_time(reference: datetime | None = None) -> datetime:
-    reference = _to_romania(reference) if reference is not None else datetime.now(ROMANIA_TZ)
-    target = _move_to_auto_time(reference + timedelta(days=1))
-    return _align_to_weekday(target)
-
-def get_retry_auto_post_time(reference: datetime | None = None) -> datetime:
-    reference = _to_romania(reference) if reference is not None else datetime.now(ROMANIA_TZ)
-    candidate = reference + RETRY_DELAY
-    if candidate.weekday() >= 5:
-        return get_next_day_auto_post_time(candidate)
-    return candidate
-
-async def set_next_auto_post(target: datetime, reason: str):
-    global next_auto_post_at
-    target = _to_romania(target)
-    async with auto_schedule_lock:
-        next_auto_post_at = target
-    message = f"{reason} Next auto menu attempt at {target:%Y-%m-%d %H:%M} Romania time."
-    logger.info(message)
-    print(message)
 
 
 def build_candidate_dates(today: date, include_today: bool, max_entries: int = 5) -> List[date]:
@@ -849,80 +918,101 @@ async def send_gif_response(
         else:
             await interaction.response.send_message(content)
 
+async def start_health_server():
+    """Starts a small web server to keep the bot accessible."""
+    async def handle_ping(request):
+        return web.Response(text="CantinaBot is awake and serving menus!")
+
+    app = web.Application()
+    app.router.add_get('/', handle_ping)
+    
+    # Railway provides the PORT environment variable
+    runner = web.AppRunner(app)
+    await runner.setup()
+    port = int(os.environ.get("PORT", 8080)) 
+    site = web.TCPSite(runner, '0.0.0.0', port)
+    await site.start()
+    print(f"🌍 Web server started on port {port}")
+
+
 # ========== Auto-post Loop ==========
 async def auto_post_loop():
     await bot.wait_until_ready()
-    logger.info("Auto-post loop initialised. Current schedule: %s", _format_schedule(next_auto_post_at))
+    print("✅ Auto-post loop started.")
+
     while not bot.is_closed():
         try:
-            async with auto_schedule_lock:
-                if next_auto_post_at is None:
-                    next_attempt = get_initial_auto_post_time()
-                    next_auto_post_at = next_attempt
-                else:
-                    next_attempt = next_auto_post_at
-
             now = datetime.now(ROMANIA_TZ)
-            next_attempt = _to_romania(next_attempt)
-            delay = (next_attempt - now).total_seconds()
-
-            if delay > 0:
-                sleep_for = min(delay, 60)
-                await asyncio.sleep(sleep_for)
+            
+            # 1. Check if it's a weekday (Mon-Fri)
+            if now.weekday() >= 5:
+                # Sleep until Monday (approx check every hour)
+                await asyncio.sleep(3600)
                 continue
 
-            logger.info("Triggering scheduled menu fetch for %s", _format_schedule(next_attempt))
+            # 2. Check if we are in the active window (11:30 AM - 1:30 PM)
+            start_time = now.replace(hour=11, minute=30, second=0, microsecond=0)
+            end_time = now.replace(hour=13, minute=30, second=0, microsecond=0)
 
-            channel = bot.get_channel(last_channel_id) or bot.get_channel(CHANNEL_ID)
-            if channel is None and last_channel_id:
-                try:
-                    channel = await bot.fetch_channel(last_channel_id)
-                except Exception as exc:
-                    logger.error("Failed to fetch channel %s: %s", last_channel_id, exc)
-                    channel = None
+            if start_time <= now < end_time:
+                channel = bot.get_channel(CHANNEL_ID)
+                if not channel:
+                    print("⚠️ Channel not found for auto-post.")
+                    await asyncio.sleep(60)
+                    continue
 
-            cantina = CANTINAS[DEFAULT_CANTINA_KEY]
-            target_date = next_attempt.date()
-            candidate_dates = [target_date]
+                # 3. Check history: Did we ALREADY post today?
+                already_posted = False
+                today_str = now.strftime("%Y-%m-%d")
+                
+                # Check last 20 messages for a file sent by us today
+                async for message in channel.history(limit=20):
+                    if message.author.id == bot.user.id and message.attachments:
+                        # Check if the attachment looks like today's menu
+                        if today_str in message.content or any(today_str in att.filename for att in message.attachments):
+                            already_posted = True
+                            break
+                
+                if not already_posted:
+                    print(f"🔎 Checking for menu at {now.strftime('%H:%M')}...")
+                    cantina = CANTINAS[DEFAULT_CANTINA_KEY]
+                    # Try to fetch
+                    target_date = now.date()
+                    resolved = await resolve_menu_images(cantina, [target_date])
+                    
+                    if resolved:
+                        actual_date, images, from_cache = resolved
+                        # Only post if it's actually TODAY'S menu
+                        if actual_date == target_date:
+                            print("✅ Found today's menu! Posting...")
+                            await send_menu(
+                                cantina,
+                                channel,
+                                channel.send,
+                                [target_date],
+                                lambda d, c: f"Here’s today’s {cantina.display_name} menu:",
+                            )
+                        else:
+                            print("⚠️ Menu found, but it's old. Waiting...")
+                    else:
+                        print("❌ Menu not uploaded yet.")
+                else:
+                    print("✅ Menu already posted for today.")
 
-            if channel:
-                success, _ = await send_menu(
-                    cantina,
-                    channel,
-                    channel.send,
-                    candidate_dates,
-                    lambda actual_date, from_cache: build_menu_message(
-                        cantina,
-                        "auto",
-                        actual_date,
-                        target_date,
-                        from_cache,
-                    ),
-                    failure_message=(
-                        f"❌ Sorry, I couldn't fetch the {cantina.display_name} menu right now. Please try again later."
-                    ),
-                )
+                # Wait 5 minutes before checking again
+                await asyncio.sleep(300)
+
             else:
-                success = False
-                logger.error("Scheduled post skipped: channel not found (id=%s).", last_channel_id)
+                # It's either too early or too late.
+                # If too early, check every minute until 11:30
+                if now < start_time:
+                     await asyncio.sleep(60)
+                else:
+                     # Too late, wait a bit longer (1 hour)
+                     await asyncio.sleep(3600)
 
-            if success:
-                await set_next_auto_post(
-                    get_next_day_auto_post_time(next_attempt),
-                    "✅ Menu posted automatically.",
-                )
-            else:
-                await set_next_auto_post(
-                    get_retry_auto_post_time(now),
-                    "🔁 Menu unavailable; retry scheduled.",
-                )
-
-            await asyncio.sleep(1)
-        except asyncio.CancelledError:
-            logger.info("Auto-post loop cancelled; exiting.")
-            raise
-        except Exception:
-            logger.exception("Unexpected error inside auto-post loop.")
+        except Exception as e:
+            print(f"❌ Error in auto loop: {e}")
             await asyncio.sleep(60)
 
 
@@ -948,27 +1038,29 @@ async def handle_menu_interaction(interaction: discord.Interaction, cantina_key:
         ),
     )
 
-    if success and cantina.auto_post and posted_date == now.date():
-        await set_next_auto_post(
-            get_next_day_auto_post_time(now),
-            "✅ Menu posted manually; schedule reset.",
-        )
-
 # ========== Bot Events ==========
 @bot.event
 async def on_ready():
-    global auto_post_task, _scheduler_started
     print(f"✅ Logged in as {bot.user}")
 
-    async with auto_schedule_lock:
-        needs_initial_schedule = next_auto_post_at is None
+    # Start the health server
+    bot.loop.create_task(start_health_server())
 
-    if needs_initial_schedule:
-        await set_next_auto_post(get_initial_auto_post_time(), "🕒 Auto menu timer initialised.")
+    # Load wise sayings from GitHub on startup
+    if GITHUB_TOKEN and GITHUB_REPO:
+        logger.info("Loading wise sayings from GitHub...")
+        github_sayings = await load_github_sayings()
+        if github_sayings:
+            async with wise_words_lock:
+                # Merge GitHub sayings with local ones, avoiding duplicates
+                for saying in github_sayings:
+                    if saying not in USER_WISE_SAYINGS:
+                        USER_WISE_SAYINGS.append(saying)
+            logger.info("Total wise sayings after GitHub sync: %d", len(USER_WISE_SAYINGS))
 
-    if not _scheduler_started or auto_post_task is None or auto_post_task.done():
-        auto_post_task = bot.loop.create_task(auto_post_loop())
-        _scheduler_started = True
+    # Start the new loop
+    if not hasattr(bot, "auto_post_task") or bot.auto_post_task is None or bot.auto_post_task.done():
+        bot.auto_post_task = bot.loop.create_task(auto_post_loop())
         logger.info("Auto-post scheduler task started from on_ready.")
     else:
         logger.info("Auto-post scheduler already running.")
@@ -982,10 +1074,7 @@ async def on_ready():
 
 @bot.event
 async def on_resumed():
-    logger.info(
-        "Gateway session resumed. Next auto menu attempt remains at %s.",
-        _format_schedule(next_auto_post_at),
-    )
+    logger.info("Gateway session resumed.")
 
 
 @bot.event
