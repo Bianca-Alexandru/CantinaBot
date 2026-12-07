@@ -1,5 +1,7 @@
+import html
 import json
 import logging
+import re
 import os
 import random
 from pathlib import Path
@@ -576,11 +578,13 @@ class CantinaConfig:
 def build_gaudeamus_url(target_date: date) -> Sequence[str]:
     year = target_date.strftime("%Y")
     month = target_date.strftime("%m")
-    new_filename = f"Meniu-site-GAU-{target_date.strftime('%d.%m.%Y')}.pdf"
+    dmy = target_date.strftime('%d.%m.%Y')
     legacy_filename = f"GAU-{target_date.strftime('%d-%b-%Y').upper()}.pdf"
     base_path = f"{BASE_PDF_URL}/{year}/{month}"
     return (
-        f"{base_path}/{new_filename}",
+        f"{base_path}/Meniu-Gaudeamus-{dmy}-.pdf",  # naming used since late 2026
+        f"{base_path}/Meniu-Gaudeamus-{dmy}.pdf",
+        f"{base_path}/Meniu-site-GAU-{dmy}.pdf",
         f"{base_path}/{legacy_filename}",
     )
 
@@ -592,6 +596,7 @@ def build_titu_url(target_date: date) -> Sequence[str]:
     legacy_filename = f"{target_date.day}-{month_abbr}-TM.pdf"
     base_path = f"{BASE_PDF_URL}/{year}/{month}"
     return (
+        f"{base_path}/MENIU-{target_date.strftime('%d.%m')}.pdf",  # naming used since late 2026
         f"{base_path}/meniu.pdf",
         f"{base_path}/{legacy_filename}",
     )
@@ -600,13 +605,85 @@ def build_titu_url(target_date: date) -> Sequence[str]:
 def build_akademos_url(target_date: date) -> Sequence[str]:
     year = target_date.strftime("%Y")
     month = target_date.strftime("%m")
-    new_filename = f"MENIU-AKADEMOS-{target_date.strftime('%d.%m.%Y')}.pdf"
+    dmy = target_date.strftime('%d.%m.%Y')
     legacy_filename = f"AK-{target_date.strftime('%d-%b-%Y').upper()}-.pdf"
     base_path = f"{BASE_PDF_URL}/{year}/{month}"
     return (
-        f"{base_path}/{new_filename}",
+        f"{base_path}/Meniu-site-Akademos-{dmy}.pdf",  # naming used since late 2026
+        f"{base_path}/MENIU-AKADEMOS-{dmy}.pdf",
         f"{base_path}/{legacy_filename}",
     )
+
+
+# The university lists today's menu links on this page. Filenames keep changing,
+# so the link found here is tried first and the guessed filenames above are the fallback.
+MENU_PAGE_URL = "https://www.uaic.ro/meniul-zilei-la-cantinele-universitatii/"
+MENU_PAGE_TTL = timedelta(minutes=10)
+ROMANIAN_MONTHS = {
+    "ianuarie": 1, "februarie": 2, "martie": 3, "aprilie": 4, "mai": 5, "iunie": 6,
+    "iulie": 7, "august": 8, "septembrie": 9, "octombrie": 10, "noiembrie": 11, "decembrie": 12,
+}
+CANTINA_PAGE_KEYWORDS = {"gau": "gaudeamus", "titu": "titu", "aka": "akademos"}
+_MENU_ENTRY_RE = re.compile(
+    r"Meniul\s+Cantinei\s+(?P<name>[^<>]{1,60}?)\s+pentru\s+data\s+de\s+"
+    r"(?P<day>\d{1,2})\s+(?P<month>[a-zA-Z]+)\s+(?P<year>\d{4})",
+    re.IGNORECASE,
+)
+_PDF_LINK_TAG_RE = re.compile(r'<a\b[^>]*\bhref="(?P<url>[^"]+\.pdf)"[^>]*>', re.IGNORECASE)
+_PDF_MARKER_RE = re.compile(r"\[\[PDF:(?P<url>[^\]]+)\]\]")
+_menu_page_cache: Tuple[Optional[datetime], dict] = (None, {})
+
+
+def parse_menu_page(page_html: str) -> dict:
+    """Return {(cantina_key, date): pdf_url} for every menu listed on the page."""
+    # Canteen names and dates are wrapped in <b>/<span> tags, so strip tags first,
+    # keeping each PDF link as a [[PDF:url]] marker where it appeared.
+    text = _PDF_LINK_TAG_RE.sub(lambda m: f" [[PDF:{m.group('url')}]] ", page_html)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)
+    entries = list(_MENU_ENTRY_RE.finditer(text))
+    found: dict = {}
+    for index, match in enumerate(entries):
+        month = ROMANIAN_MONTHS.get(match.group("month").lower())
+        if month is None:
+            continue
+        try:
+            menu_date = date(int(match.group("year")), month, int(match.group("day")))
+        except ValueError:
+            continue
+        # The link must sit between this entry and the next one.
+        end = entries[index + 1].start() if index + 1 < len(entries) else match.end() + 1500
+        link = _PDF_MARKER_RE.search(text, match.end(), end)
+        if link is None:
+            continue
+        name = match.group("name").lower()
+        for key, keyword in CANTINA_PAGE_KEYWORDS.items():
+            if keyword in name:
+                found.setdefault((key, menu_date), link.group("url"))
+    return found
+
+
+async def get_listed_menu_url(cantina_key: str, target_date: date) -> Optional[str]:
+    global _menu_page_cache
+    fetched_at, listing = _menu_page_cache
+    now = datetime.now(ROMANIA_TZ)
+    if fetched_at is None or now - fetched_at > MENU_PAGE_TTL:
+        try:
+            response = await asyncio.to_thread(
+                requests.get,
+                MENU_PAGE_URL,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"},
+                timeout=30,
+                verify=False,
+            )
+            response.raise_for_status()
+            listing = parse_menu_page(response.text)
+            _menu_page_cache = (now, listing)
+            print(f"🗒️ Menu page lists: {sorted((k, d.isoformat()) for k, d in listing)}")
+        except Exception as exc:
+            print(f"⚠️ Could not read the menu page: {exc}")
+            return None
+    return listing.get((cantina_key, target_date))
 
 
 CANTINAS = {
@@ -677,16 +754,18 @@ async def fetch_and_cache_pdf(
 
     raw_candidates = cantina.url_builder(target_date)
     if isinstance(raw_candidates, str):
-        pdf_urls = [raw_candidates]
-    else:
-        # Preserve order while removing duplicates and filtering out empty values
-        seen_urls = set()
-        pdf_urls = []
-        for candidate in raw_candidates:
-            if not candidate or candidate in seen_urls:
-                continue
-            pdf_urls.append(candidate)
-            seen_urls.add(candidate)
+        raw_candidates = [raw_candidates]
+    listed_url = await get_listed_menu_url(cantina.key, target_date)
+    if listed_url:
+        raw_candidates = [listed_url, *raw_candidates]
+    # Preserve order while removing duplicates and filtering out empty values
+    seen_urls = set()
+    pdf_urls = []
+    for candidate in raw_candidates:
+        if not candidate or candidate in seen_urls:
+            continue
+        pdf_urls.append(candidate)
+        seen_urls.add(candidate)
 
     if not pdf_urls:
         return None
