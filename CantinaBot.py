@@ -1399,5 +1399,11 @@ async def meniu_aka(interaction: discord.Interaction):
     await interaction.response.defer()
     await handle_menu_interaction(interaction, "aka")
 
+# ========== Would you rather ==========
+import wyr  # noqa: E402
+
+WYR_CHANNEL_ID = int(os.environ.get("WYR_CHANNEL_ID", "1434896715642568824"))
+wyr.setup(bot, DATA_DIR, ROMANIA_TZ, WYR_CHANNEL_ID)
+
 # Run the bot
 bot.run(TOKEN)
